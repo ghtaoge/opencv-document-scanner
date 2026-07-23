@@ -1,0 +1,1 @@
+"""OpenCV document scanner application."""

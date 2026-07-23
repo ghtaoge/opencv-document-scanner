@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f3f5f1" />
+    <title>OpenCV 文档扫描器</title>
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <strong>OpenCV 文档扫描器</strong>
+      </div>
+      <span class="privacy-status"
+        ><span aria-hidden="true"></span>临时处理，不保留历史</span
+      >
+    </header>
+
+    <main class="workspace">
+      <section
+        id="screen-idle"
+        class="screen idle-screen"
+        aria-labelledby="idle-title"
+      >
+        <div class="idle-heading">
+          <p class="step-label">新建扫描</p>
+          <h1 id="idle-title">扫描一份文档</h1>
+        </div>
+        <div id="drop-zone" class="drop-zone">
+          <input
+            id="file-input"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+          />
+          <div class="source-icon" aria-hidden="true">
+            <img src="/static/icons/scan-line.svg" alt="" />
+          </div>
+          <p class="source-label">待扫描图片</p>
+          <div class="source-actions">
+            <button
+              id="choose-file-button"
+              class="primary-command"
+              type="button"
+            >
+              <img src="/static/icons/upload.svg" alt="" />选择图片
+            </button>
+            <button
+              id="open-camera-button"
+              class="secondary-command"
+              type="button"
+            >
+              <img src="/static/icons/camera.svg" alt="" />打开摄像头
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section
+        id="screen-camera"
+        class="screen camera-screen"
+        hidden
+        aria-label="摄像头拍照"
+      >
+        <div class="camera-toolbar">
+          <div>
+            <p class="step-label">摄像头</p>
+            <h1>拍摄文档</h1>
+          </div>
+          <button
+            id="close-camera-button"
+            class="icon-button"
+            type="button"
+            aria-label="关闭摄像头"
+            title="关闭摄像头"
+          >
+            <img src="/static/icons/x.svg" alt="" />
+          </button>
+        </div>
+        <div class="camera-stage">
+          <video id="camera-video" autoplay playsinline muted></video>
+        </div>
+        <div class="camera-actions">
+          <button
+            id="capture-button"
+            class="capture-button"
+            type="button"
+            aria-label="拍照"
+          >
+            <span></span>
+          </button>
+          <button
+            id="camera-upload-button"
+            class="secondary-command"
+            type="button"
+          >
+            <img src="/static/icons/upload.svg" alt="" />选择图片
+          </button>
+        </div>
+        <p id="camera-message" class="inline-message" role="status"></p>
+      </section>
+
+      <section
+        id="screen-editor"
+        class="screen editor-layout"
+        hidden
+        aria-labelledby="editor-title"
+      >
+        <div class="preview-stage"><canvas id="editor-canvas"></canvas></div>
+        <aside class="tool-panel">
+          <div>
+            <p class="step-label">校正文档</p>
+            <h2 id="editor-title">对齐纸张四角</h2>
+            <p id="detection-message" class="supporting-copy" role="status"></p>
+          </div>
+          <div class="editor-toolbar">
+            <button
+              id="reset-corners-button"
+              class="icon-button"
+              type="button"
+              aria-label="恢复自动检测边缘"
+              title="恢复自动检测边缘"
+            >
+              <img src="/static/icons/scan-line.svg" alt="" />
+            </button>
+            <span>恢复检测边缘</span>
+          </div>
+          <div class="panel-actions">
+            <button id="process-button" class="primary-command" type="button">
+              <img src="/static/icons/scan-line.svg" alt="" />生成扫描件
+            </button>
+            <button id="cancel-edit-button" class="text-command" type="button">
+              取消
+            </button>
+          </div>
+        </aside>
+      </section>
+
+      <section
+        id="screen-result"
+        class="screen result-layout"
+        hidden
+        aria-labelledby="result-title"
+      >
+        <div class="preview-stage result-stage">
+          <img id="result-image" alt="扫描结果预览" />
+        </div>
+        <aside class="tool-panel">
+          <div>
+            <p class="step-label success-label">处理完成</p>
+            <h2 id="result-title">扫描件已生成</h2>
+            <p id="result-size" class="supporting-copy"></p>
+          </div>
+          <div
+            id="mode-control"
+            class="segmented-control"
+            role="group"
+            aria-label="扫描模式"
+          >
+            <button type="button" data-mode="color" aria-pressed="true">
+              原色
+            </button>
+            <button type="button" data-mode="gray" aria-pressed="false">
+              灰度
+            </button>
+            <button type="button" data-mode="bw" aria-pressed="false">
+              黑白
+            </button>
+          </div>
+          <div class="panel-actions">
+            <a id="download-button" class="primary-command" download>
+              <img src="/static/icons/download.svg" alt="" />下载扫描件
+            </a>
+            <button id="reedit-button" class="secondary-command" type="button">
+              重新校正
+            </button>
+            <button id="finish-button" class="text-command" type="button">
+              完成
+            </button>
+          </div>
+        </aside>
+      </section>
+
+      <div id="busy-overlay" class="busy-overlay" hidden aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span
+        ><span id="busy-message">正在处理</span>
+      </div>
+      <p id="status-message" class="status-message" role="alert" hidden></p>
+    </main>
+
+    <script type="module" src="/static/js/app.js"></script>
+  </body>
+</html>

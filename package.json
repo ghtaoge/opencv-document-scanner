@@ -1,0 +1,15 @@
+{
+  "name": "opencv-document-scanner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:js": "node --test tests/js/*.test.js",
+    "pretest:e2e": "python -m scripts.generate_test_fixtures",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "lucide-static": "0.468.0"
+  }
+}
