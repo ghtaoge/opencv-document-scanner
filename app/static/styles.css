@@ -251,10 +251,15 @@ h2 {
   cursor: wait;
 }
 
-.editor-layout,
-.result-layout {
+.editor-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 24px;
+  align-items: stretch;
+}
+.result-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
   gap: 24px;
   align-items: stretch;
 }
@@ -313,7 +318,9 @@ h2 {
 }
 .segmented-control {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(58px, 1fr));
+  overflow-x: auto;
+  scrollbar-width: thin;
   border: 1px solid var(--line);
   border-radius: 6px;
   padding: 3px;
@@ -321,7 +328,7 @@ h2 {
   gap: 3px;
 }
 .segmented-control button {
-  min-width: 0;
+  min-width: 58px;
   min-height: 38px;
   border: 0;
   border-radius: 4px;

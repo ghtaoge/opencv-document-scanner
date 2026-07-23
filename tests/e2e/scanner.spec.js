@@ -91,14 +91,17 @@ test("high-confidence upload auto-processes and still allows re-editing", async 
       page.locator("#result-image").evaluate((image) => image.naturalWidth),
     )
     .toBeGreaterThan(0);
-  await page.locator('[data-mode="bw"]').click();
-  await expect(page.locator("#result-image")).toHaveAttribute(
-    "src",
-    /results\/bw/,
-  );
+  for (const mode of ["original", "enhanced", "sharpen", "gray", "bw"]) {
+    await page.locator(`[data-mode="${mode}"]`).click();
+    await expect(page.locator("#result-image")).toHaveAttribute(
+      "src",
+      new RegExp(`results/${mode}`),
+    );
+  }
+  await page.locator('[data-mode="sharpen"]').click();
   const downloadPromise = page.waitForEvent("download");
   await page.locator("#download-button").click();
-  expect((await downloadPromise).suggestedFilename()).toBe("scan-bw.png");
+  expect((await downloadPromise).suggestedFilename()).toBe("scan-sharpen.jpg");
   await expectNoHorizontalOverflow(page);
   await page.screenshot({
     path: path.join(screenshotDir, `${testInfo.project.name}-result.png`),
