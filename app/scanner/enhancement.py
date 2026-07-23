@@ -12,16 +12,20 @@ def enhance_all(image: np.ndarray) -> dict[str, np.ndarray]:
         or image.size == 0
     ):
         raise AppError("INVALID_IMAGE", "图片内容无效", 422)
+    original = image.copy()
     lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
     l_channel, a_channel, b_channel = cv2.split(lab)
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
     enhanced_l = clahe.apply(l_channel)
-    color = cv2.cvtColor(
+    enhanced = cv2.cvtColor(
         cv2.merge((enhanced_l, a_channel, b_channel)), cv2.COLOR_LAB2BGR
     )
-    blurred = cv2.GaussianBlur(color, (0, 0), 1.0)
-    color = cv2.addWeighted(color, 1.15, blurred, -0.15, 0)
-    gray = cv2.cvtColor(color, cv2.COLOR_BGR2GRAY)
+    blurred = cv2.GaussianBlur(enhanced, (0, 0), 1.0)
+    enhanced = cv2.addWeighted(enhanced, 1.15, blurred, -0.15, 0)
+    denoised = cv2.bilateralFilter(enhanced, 5, 24, 24)
+    soft = cv2.GaussianBlur(denoised, (0, 0), 0.9)
+    sharpen = cv2.addWeighted(denoised, 1.35, soft, -0.35, 0)
+    gray = cv2.cvtColor(enhanced, cv2.COLOR_BGR2GRAY)
     bw = cv2.adaptiveThreshold(
         gray,
         255,
@@ -30,4 +34,10 @@ def enhance_all(image: np.ndarray) -> dict[str, np.ndarray]:
         31,
         15,
     )
-    return {"color": color, "gray": gray, "bw": bw}
+    return {
+        "original": original,
+        "enhanced": enhanced,
+        "sharpen": sharpen,
+        "gray": gray,
+        "bw": bw,
+    }

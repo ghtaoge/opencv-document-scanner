@@ -14,7 +14,13 @@ def test_api_runs_scan_flow_and_deletes_task(client, document_jpeg) -> None:
         json={"corners": created["corners"]},
     )
     assert processed.status_code == 200
-    assert set(processed.json()["results"]) == {"color", "gray", "bw"}
+    assert set(processed.json()["results"]) == {
+        "original",
+        "enhanced",
+        "sharpen",
+        "gray",
+        "bw",
+    }
     download = client.get(processed.json()["results"]["bw"], params={"download": 1})
     assert download.status_code == 200
     assert download.headers["content-type"] == "image/png"
@@ -44,6 +50,6 @@ def test_result_before_processing_has_specific_error(client, document_jpeg) -> N
         "/api/scans",
         files={"file": ("page.jpg", document_jpeg, "image/jpeg")},
     ).json()
-    response = client.get(f"/api/scans/{created['task_id']}/results/color")
+    response = client.get(f"/api/scans/{created['task_id']}/results/original")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "RESULT_NOT_FOUND"

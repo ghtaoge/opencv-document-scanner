@@ -23,7 +23,9 @@ class TaskStore:
     ALLOWED_FILES = {
         "source.bin",
         "preview.jpg",
-        "scan-color.jpg",
+        "scan-original.jpg",
+        "scan-enhanced.jpg",
+        "scan-sharpen.jpg",
         "scan-gray.jpg",
         "scan-bw.png",
         "metadata.json",

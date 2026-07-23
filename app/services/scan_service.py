@@ -21,7 +21,9 @@ from app.services.task_store import TaskStore, TaskWorkspace
 class ScanService:
     ALLOWED_FORMATS = {"JPEG", "PNG", "WEBP"}
     RESULTS = {
-        "color": ("scan-color.jpg", ".jpg", "image/jpeg"),
+        "original": ("scan-original.jpg", ".jpg", "image/jpeg"),
+        "enhanced": ("scan-enhanced.jpg", ".jpg", "image/jpeg"),
+        "sharpen": ("scan-sharpen.jpg", ".jpg", "image/jpeg"),
         "gray": ("scan-gray.jpg", ".jpg", "image/jpeg"),
         "bw": ("scan-bw.png", ".png", "image/png"),
     }
@@ -152,17 +154,15 @@ class ScanService:
             pixels = validate_corners(normalized, width, height)
             warped = warp_document(image, pixels, self.settings.output_max_side)
             enhanced = enhance_all(warped)
-            encoded = {
-                "color": self._encode(
-                    ".jpg", enhanced["color"], [cv2.IMWRITE_JPEG_QUALITY, 95]
-                ),
-                "gray": self._encode(
-                    ".jpg", enhanced["gray"], [cv2.IMWRITE_JPEG_QUALITY, 95]
-                ),
-                "bw": self._encode(
-                    ".png", enhanced["bw"], [cv2.IMWRITE_PNG_COMPRESSION, 3]
-                ),
-            }
+            encoded: dict[str, bytes] = {}
+            for mode, output in enhanced.items():
+                _, extension, _ = self.RESULTS[mode]
+                parameters = (
+                    [cv2.IMWRITE_JPEG_QUALITY, 95]
+                    if extension == ".jpg"
+                    else [cv2.IMWRITE_PNG_COMPRESSION, 3]
+                )
+                encoded[mode] = self._encode(extension, output, parameters)
             for mode, content in encoded.items():
                 self.store.write_bytes_atomic(task_id, self.RESULTS[mode][0], content)
             metadata = self.store.read_metadata(task_id)

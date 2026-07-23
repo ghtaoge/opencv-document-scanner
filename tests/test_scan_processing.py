@@ -9,17 +9,24 @@ from tests.test_scan_service import make_upload
 
 
 @pytest.mark.anyio
-async def test_process_scan_writes_three_outputs(scan_service) -> None:
+async def test_process_scan_writes_five_outputs(scan_service) -> None:
     image, expected = make_document_image(1000, 800)
     created = await scan_service.create_scan(make_upload(encode_jpeg(image)))
     corners = [Point(x=float(x), y=float(y)) for x, y in expected]
     result = scan_service.process_scan(created.task_id, corners)
-    assert set(result.results) == {"color", "gray", "bw"}
-    color, color_type, color_name = scan_service.read_result(created.task_id, "color")
+    assert set(result.results) == {"original", "enhanced", "sharpen", "gray", "bw"}
+    original, original_type, original_name = scan_service.read_result(
+        created.task_id, "original"
+    )
+    sharpen, sharpen_type, sharpen_name = scan_service.read_result(
+        created.task_id, "sharpen"
+    )
     bw, bw_type, bw_name = scan_service.read_result(created.task_id, "bw")
-    assert color_type == "image/jpeg" and color_name == "scan-color.jpg"
+    assert original_type == "image/jpeg" and original_name == "scan-original.jpg"
+    assert sharpen_type == "image/jpeg" and sharpen_name == "scan-sharpen.jpg"
     assert bw_type == "image/png" and bw_name == "scan-bw.png"
-    assert cv2.imdecode(np.frombuffer(color, np.uint8), cv2.IMREAD_COLOR).size > 0
+    assert cv2.imdecode(np.frombuffer(original, np.uint8), cv2.IMREAD_COLOR).size > 0
+    assert cv2.imdecode(np.frombuffer(sharpen, np.uint8), cv2.IMREAD_COLOR).size > 0
     assert cv2.imdecode(np.frombuffer(bw, np.uint8), cv2.IMREAD_GRAYSCALE).size > 0
 
 
