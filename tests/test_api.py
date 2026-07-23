@@ -5,6 +5,7 @@ def test_api_runs_scan_flow_and_deletes_task(client, document_jpeg) -> None:
     )
     assert created_response.status_code == 201
     created = created_response.json()
+    assert isinstance(created["detection"]["review_required"], bool)
     preview = client.get(created["preview_url"])
     assert preview.status_code == 200
     assert preview.headers["cache-control"] == "no-store"

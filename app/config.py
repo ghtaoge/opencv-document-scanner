@@ -12,6 +12,7 @@ class Settings:
     min_side: int = 160
     preview_max_side: int = 1600
     output_max_side: int = 6000
+    auto_process_confidence: float = 0.78
     task_ttl_seconds: int = 30 * 60
     cleanup_interval_seconds: int = 5 * 60
 

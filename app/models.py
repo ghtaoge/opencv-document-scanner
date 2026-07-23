@@ -27,6 +27,7 @@ class ImageSize(BaseModel):
 class DetectionInfo(BaseModel):
     detected: bool
     confidence: float
+    review_required: bool
     message: str
 
 

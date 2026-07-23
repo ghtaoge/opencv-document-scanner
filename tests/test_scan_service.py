@@ -7,7 +7,11 @@ from app.config import Settings
 from app.errors import AppError
 from app.services.scan_service import ScanService
 from app.services.task_store import TaskStore
-from tests.image_factory import encode_jpeg, make_document_image
+from tests.image_factory import (
+    encode_jpeg,
+    make_document_image,
+    make_no_document_image,
+)
 
 
 def make_upload(content: bytes, content_type: str = "image/jpeg") -> UploadFile:
@@ -54,3 +58,35 @@ async def test_create_scan_enforces_byte_limit(tmp_path) -> None:
     with pytest.raises(AppError) as exc:
         await service.create_scan(make_upload(b"x" * 33))
     assert exc.value.code == "UPLOAD_TOO_LARGE"
+
+
+@pytest.mark.anyio
+async def test_create_scan_exposes_backend_review_decision(tmp_path) -> None:
+    settings = Settings(
+        task_root=tmp_path / "tasks", auto_process_confidence=0.70
+    )
+    service = ScanService(
+        settings, TaskStore(settings.task_root, settings.task_ttl_seconds)
+    )
+    image, _ = make_document_image()
+
+    created = await service.create_scan(make_upload(encode_jpeg(image)))
+
+    assert created.detection.detected is True
+    assert created.detection.review_required is (
+        created.detection.confidence < settings.auto_process_confidence
+    )
+
+
+@pytest.mark.anyio
+async def test_no_document_always_requires_review(tmp_path) -> None:
+    settings = Settings(task_root=tmp_path / "tasks")
+    service = ScanService(
+        settings, TaskStore(settings.task_root, settings.task_ttl_seconds)
+    )
+
+    created = await service.create_scan(
+        make_upload(encode_jpeg(make_no_document_image()))
+    )
+
+    assert created.detection.review_required is True

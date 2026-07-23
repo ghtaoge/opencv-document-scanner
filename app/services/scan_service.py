@@ -106,6 +106,16 @@ class ScanService:
         preview_bytes = self._encode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 88])
         self.store.write_bytes_atomic(workspace.task_id, "preview.jpg", preview_bytes)
         corners = [Point(x=float(x), y=float(y)) for x, y in detection.corners]
+        review_required = (
+            not detection.detected
+            or detection.confidence < self.settings.auto_process_confidence
+        )
+        if not review_required:
+            detection_message = "已可靠检测到文档边缘"
+        elif detection.detected:
+            detection_message = "检测到可能的文档边缘，请确认四角"
+        else:
+            detection_message = detection.message
         metadata = {
             "created_at": workspace.created_at.isoformat(),
             "width": width,
@@ -114,7 +124,8 @@ class ScanService:
             "detection": {
                 "detected": detection.detected,
                 "confidence": detection.confidence,
-                "message": detection.message,
+                "review_required": review_required,
+                "message": detection_message,
             },
             "corners": [point.model_dump() for point in corners],
             "processed": False,
