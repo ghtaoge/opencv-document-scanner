@@ -1,3 +1,12 @@
+"""Document boundary detection built from complementary OpenCV strategies.
+
+No single classical-vision detector is reliable for every document photo. This
+module combines edge contours, light/color regions, and Hough lines, then lets a
+shared geometry scorer choose the most plausible quadrilateral. Detection always
+runs on a bounded preview copy; returned coordinates are normalized so the final
+homography can still use the full-resolution source image.
+"""
+
 from dataclasses import dataclass
 
 import cv2
@@ -33,6 +42,7 @@ USABLE_CANDIDATE_THRESHOLD = 0.42
 def _contour_candidates(
     mask: np.ndarray, source: str
 ) -> list[DetectionCandidate]:
+    """Approximate the largest mask components as convex page quadrilaterals."""
     height, width = mask.shape
     frame_area = float(width * height)
     contours, _ = cv2.findContours(
@@ -43,6 +53,8 @@ def _contour_candidates(
     for contour in sorted(contours, key=cv2.contourArea, reverse=True)[:24]:
         if cv2.contourArea(contour) < frame_area * 0.05:
             continue
+        # A page border can contain large gaps or inward shadow notches. Its convex
+        # hull restores the outer paper envelope before polygon approximation.
         hull = cv2.convexHull(contour)
         perimeter = cv2.arcLength(hull, True)
         for epsilon in (0.012, 0.02, 0.035, 0.055):
@@ -64,6 +76,7 @@ def _contour_candidates(
 def _edge_candidates(
     gray: np.ndarray,
 ) -> tuple[np.ndarray, list[DetectionCandidate]]:
+    """Find page candidates from long intensity edges at two sensitivities."""
     height, width = gray.shape
     enhanced = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(gray)
     smooth = cv2.bilateralFilter(enhanced, 7, 42, 42)
@@ -75,6 +88,8 @@ def _edge_candidates(
     masks: list[np.ndarray] = []
     candidates: list[DetectionCandidate] = []
 
+    # Dual thresholds cover both faint paper/background transitions and crisp
+    # high-contrast edges. The merged map is also reused for scoring/refinement.
     for lower_scale, upper_scale in ((0.50, 1.15), (0.66, 1.33)):
         lower = int(max(0, lower_scale * median))
         upper = int(min(255, max(lower + 20, upper_scale * median)))
@@ -89,6 +104,7 @@ def _edge_candidates(
 def _region_candidates(
     image: np.ndarray, gray: np.ndarray
 ) -> list[DetectionCandidate]:
+    """Find page-shaped regions when the outer edge is incomplete or shadowed."""
     height, width = gray.shape
     block_size = max(31, (min(width, height) // 12) | 1)
     _, otsu = cv2.threshold(
@@ -110,6 +126,9 @@ def _region_candidates(
     )
     candidates: list[DetectionCandidate] = []
 
+    # These masks intentionally overlap: global luminance handles clean captures,
+    # adaptive luminance handles uneven lighting, and HSV handles pale paper on a
+    # colored surface. Cross-source agreement is rewarded after deduplication.
     for mask in (otsu, adaptive, low_saturation):
         cleaned = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
         cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_OPEN, kernel)
@@ -118,6 +137,7 @@ def _region_candidates(
 
 
 def _angle_distance(first: float, second: float) -> float:
+    """Return the unsigned distance between line directions modulo 180 degrees."""
     difference = abs(first - second) % np.pi
     return float(min(difference, np.pi - difference))
 
@@ -125,6 +145,7 @@ def _angle_distance(first: float, second: float) -> float:
 def _line_intersection(
     first: tuple[np.ndarray, float], second: tuple[np.ndarray, float]
 ) -> np.ndarray | None:
+    """Solve two polar-form lines, rejecting parallel or non-finite results."""
     first_normal, first_rho = first
     second_normal, second_rho = second
     matrix = np.vstack((first_normal, second_normal))
@@ -135,12 +156,15 @@ def _line_intersection(
 
 
 def _line_candidates(edges: np.ndarray) -> list[DetectionCandidate]:
+    """Recover one quadrilateral from two dominant families of Hough lines."""
     height, width = edges.shape
     threshold = max(60, min(width, height) // 5)
     detected = cv2.HoughLines(edges, 1, np.pi / 180, threshold)
     if detected is None or len(detected) < 4:
         return []
     polar = detected[:80, 0, :].astype(np.float32)
+    # A line at theta is equivalent to theta + pi. Mapping to 2*theta embeds both
+    # representations at the same point on the unit circle before k-means.
     features = np.column_stack(
         (np.cos(2 * polar[:, 1]), np.sin(2 * polar[:, 1]))
     ).astype(np.float32)
@@ -178,6 +202,8 @@ def _line_candidates(edges: np.ndarray) -> list[DetectionCandidate]:
             lines.append((offset, normal, signed_rho))
         if len(lines) < 2:
             return []
+        # Center-relative rho makes the two extreme lines in a direction family
+        # correspond to opposing page sides, independent of image coordinates.
         lines.sort(key=lambda item: item[0])
         low, high = lines[0], lines[-1]
         if high[0] - low[0] < min(width, height) * 0.12:
@@ -201,6 +227,7 @@ def _line_candidates(edges: np.ndarray) -> list[DetectionCandidate]:
 
 
 def detect_document(image: np.ndarray, preview_max_side: int) -> DetectionResult:
+    """Return the best normalized page corners and a calibrated confidence score."""
     height, width = image.shape[:2]
     scale = min(1.0, preview_max_side / max(width, height))
     working = (
@@ -219,6 +246,8 @@ def detect_document(image: np.ndarray, preview_max_side: int) -> DetectionResult
         for candidate in candidates
         if is_valid_quad(candidate.corners, work_width, work_height)
     ]
+    # Deduplication merges source labels. A candidate independently supported by
+    # edges and regions is more trustworthy than repeated variants from one mask.
     candidates = deduplicate_candidates(
         candidates, diagonal=float(np.hypot(work_width, work_height))
     )
@@ -236,6 +265,8 @@ def detect_document(image: np.ndarray, preview_max_side: int) -> DetectionResult
         key=lambda item: item[0],
         reverse=True,
     )
+    # Robust line fitting is more expensive and can be distracted by interior text,
+    # so only the three strongest raw candidates are eligible for refinement.
     refined_ranked = ranked.copy()
     for score, candidate in ranked[:3]:
         refined = refine_corners(candidate.corners, edges)
@@ -245,6 +276,8 @@ def detect_document(image: np.ndarray, preview_max_side: int) -> DetectionResult
             refined_ranked.append((refined_score, refined_candidate))
 
     confidence, best = max(refined_ranked, key=lambda item: item[0])
+    # Preserve a medium-confidence candidate for the manual editor. The generic
+    # inset is used only when even the best geometry is too weak to be useful.
     if confidence < USABLE_CANDIDATE_THRESHOLD:
         return DetectionResult(
             False,

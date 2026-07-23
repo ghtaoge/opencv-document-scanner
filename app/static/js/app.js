@@ -128,6 +128,8 @@ async function handleFile(file) {
     if (created.detection.review_required) {
       await showEditor(created);
     } else {
+      // The backend owns the confidence threshold; the browser only follows its
+      // review decision and immediately submits the returned normalized corners.
       setBusy(true, "正在校正并生成扫描件");
       try {
         const processed = await processScan(created.task_id, created.corners);
@@ -136,6 +138,8 @@ async function handleFile(file) {
         if (error instanceof ApiError && error.code === "TASK_NOT_FOUND") {
           throw error;
         }
+        // Keep the uploaded task and detected corners usable when automatic
+        // processing fails instead of forcing the user to upload the image again.
         await showEditor(created, "自动校正未完成，请确认四角");
         showError(error);
       }
@@ -235,6 +239,7 @@ elements.reedit.addEventListener("click", async () => {
   if (!state.task || state.busy) return;
   clearError();
   if (state.editorLoaded) {
+    // Manual workflows retain the user's adjusted points in the existing canvas.
     setScreen("editor");
     return;
   }

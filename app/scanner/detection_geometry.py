@@ -1,3 +1,5 @@
+"""Geometry, confidence scoring, and corner refinement for document detection."""
+
 from dataclasses import dataclass
 
 import cv2
@@ -9,11 +11,14 @@ from app.scanner.transform import order_corners
 
 @dataclass(frozen=True, slots=True)
 class DetectionCandidate:
+    """A page quadrilateral plus the independent detector paths supporting it."""
+
     corners: np.ndarray
     sources: frozenset[str]
 
 
 def is_valid_quad(corners: np.ndarray, width: int, height: int) -> bool:
+    """Reject non-convex, tiny, degenerate, or materially out-of-frame quads."""
     if width <= 0 or height <= 0:
         return False
     try:
@@ -39,6 +44,7 @@ def is_valid_quad(corners: np.ndarray, width: int, height: int) -> bool:
 def deduplicate_candidates(
     candidates: list[DetectionCandidate], diagonal: float
 ) -> list[DetectionCandidate]:
+    """Merge near-identical quads while retaining cross-detector provenance."""
     threshold = max(1.0, diagonal * 0.025)
     merged: list[DetectionCandidate] = []
     counts: list[int] = []
@@ -69,6 +75,7 @@ def deduplicate_candidates(
 
 
 def _angle_score(corners: np.ndarray) -> float:
+    """Score how close adjacent edges are to plausible projected page corners."""
     sides = np.roll(corners, -1, axis=0) - corners
     cosines: list[float] = []
     for index in range(4):
@@ -84,8 +91,11 @@ def _angle_score(corners: np.ndarray) -> float:
 def _boundary_scores(
     corners: np.ndarray, gray: np.ndarray, edges: np.ndarray
 ) -> tuple[float, float]:
+    """Measure edge alignment and paper/background contrast along all four sides."""
     height, width = gray.shape
     binary_edges = np.where(edges > 0, 255, 0).astype(np.uint8)
+    # Sampling a distance transform is tolerant of antialiasing and one-pixel
+    # detection shifts; exact pixel overlap would make confidence too brittle.
     distance = cv2.distanceTransform(
         cv2.bitwise_not(binary_edges), cv2.DIST_L2, 3
     )
@@ -96,6 +106,8 @@ def _boundary_scores(
     for start, end in zip(corners, np.roll(corners, -1, axis=0), strict=True):
         direction = end - start
         length = max(1.0, float(np.linalg.norm(direction)))
+        # order_corners returns clockwise image coordinates, so the left normal
+        # points inside the polygon. Paired samples compare paper to background.
         inward = np.array([-direction[1], direction[0]], np.float32) / length
         for fraction in np.linspace(0.08, 0.92, 48):
             point = start + direction * fraction
@@ -122,6 +134,7 @@ def _boundary_scores(
 def score_candidate(
     candidate: DetectionCandidate, gray: np.ndarray, edges: np.ndarray
 ) -> float:
+    """Combine geometry and image evidence into a bounded confidence value."""
     height, width = gray.shape
     corners = order_corners(candidate.corners)
     area = float(cv2.contourArea(corners.reshape((-1, 1, 2))))
@@ -130,6 +143,10 @@ def score_candidate(
     rectangularity = min(1.0, area / max(1.0, rect_width * rect_height))
     edge_score, contrast_score = _boundary_scores(corners, gray, edges)
     agreement_score = min(len(candidate.sources), 3) / 3
+    # Threshold masks often produce the exact image rectangle. Without this guard,
+    # a texture-only image can look like a perfect, large quadrilateral despite not
+    # containing a document. Near-frame candidates remain available for review but
+    # cannot earn automatic-processing confidence from geometry alone.
     border_distances = (
         float(corners[:, 0].min()) / width,
         float(width - 1 - corners[:, 0].max()) / width,
@@ -138,6 +155,9 @@ def score_candidate(
     )
     border_sides = sum(distance <= 0.012 for distance in border_distances)
     border_factor = 0.55 if border_sides >= 3 else 0.82 if border_sides == 2 else 1.0
+    # Edge support receives the largest weight because it is direct evidence of the
+    # proposed boundary. Area/shape prevent small rectangular objects from winning;
+    # contrast and independent-source agreement stabilize difficult photographs.
     total = (
         0.20 * area_score
         + 0.15 * rectangularity
@@ -152,6 +172,7 @@ def score_candidate(
 def _intersect_lines(
     first: tuple[np.ndarray, np.ndarray], second: tuple[np.ndarray, np.ndarray]
 ) -> np.ndarray | None:
+    """Intersect two point-direction lines or return None when nearly parallel."""
     first_point, first_direction = first
     second_point, second_direction = second
     matrix = np.column_stack((first_direction, -second_direction))
@@ -163,6 +184,7 @@ def _intersect_lines(
 
 
 def refine_corners(corners: np.ndarray, edges: np.ndarray) -> np.ndarray:
+    """Refit each candidate side to nearby edge pixels and intersect fitted sides."""
     ordered = order_corners(corners)
     height, width = edges.shape
     ys, xs = np.nonzero(edges)
@@ -186,6 +208,7 @@ def refine_corners(corners: np.ndarray, edges: np.ndarray) -> np.ndarray:
             & (along <= 1.03 * length)
             & (distance <= band)
         ]
+        # Retaining the original side is safer than fitting a line to sparse noise.
         if len(supported) < 12:
             lines.append((start, unit))
             continue
@@ -200,5 +223,7 @@ def refine_corners(corners: np.ndarray, edges: np.ndarray) -> np.ndarray:
         if point is None:
             return ordered
         refined.append(point)
+    # Refinement is optional: any invalid geometry falls back atomically to the
+    # original candidate instead of mixing refined and unreliable corners.
     result = np.asarray(refined, np.float32)
     return result if is_valid_quad(result, width, height) else ordered

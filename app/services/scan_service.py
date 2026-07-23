@@ -108,6 +108,8 @@ class ScanService:
         preview_bytes = self._encode(".jpg", preview, [cv2.IMWRITE_JPEG_QUALITY, 88])
         self.store.write_bytes_atomic(workspace.task_id, "preview.jpg", preview_bytes)
         corners = [Point(x=float(x), y=float(y)) for x, y in detection.corners]
+        # Detection confidence and automatic-processing policy are separate: a
+        # useful candidate may still need human review before destructive cropping.
         review_required = (
             not detection.detected
             or detection.confidence < self.settings.auto_process_confidence
@@ -155,6 +157,8 @@ class ScanService:
             warped = warp_document(image, pixels, self.settings.output_max_side)
             enhanced = enhance_all(warped)
             encoded: dict[str, bytes] = {}
+            # The explicit RESULTS table is both a format contract and an allowlist;
+            # every preset is encoded once so UI switching never reruns OpenCV.
             for mode, output in enhanced.items():
                 _, extension, _ = self.RESULTS[mode]
                 parameters = (
