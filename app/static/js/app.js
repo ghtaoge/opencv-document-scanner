@@ -38,7 +38,8 @@ const state = {
   screen: "idle",
   task: null,
   processed: null,
-  mode: "color",
+  mode: "enhanced",
+  editorLoaded: false,
   busy: false,
 };
 const camera = new CameraController(elements.cameraVideo);
@@ -89,10 +90,28 @@ async function resetApplication() {
   await cleanupActiveTask();
   state.task = null;
   state.processed = null;
-  state.mode = "color";
+  state.mode = "enhanced";
+  state.editorLoaded = false;
   elements.fileInput.value = "";
   clearError();
   setScreen("idle");
+}
+
+async function showEditor(
+  created,
+  message = created.detection.message,
+) {
+  await editor.load(created.preview_url, created.corners);
+  state.editorLoaded = true;
+  elements.detectionMessage.textContent = message;
+  setScreen("editor");
+}
+
+function showResult(processed) {
+  state.processed = processed;
+  elements.resultSize.textContent = `${processed.image.width} × ${processed.image.height} px`;
+  switchMode("enhanced");
+  setScreen("result");
 }
 
 async function handleFile(file) {
@@ -105,9 +124,22 @@ async function handleFile(file) {
     const created = await createScan(file);
     state.task = created;
     state.processed = null;
-    await editor.load(created.preview_url, created.corners);
-    elements.detectionMessage.textContent = created.detection.message;
-    setScreen("editor");
+    state.editorLoaded = false;
+    if (created.detection.review_required) {
+      await showEditor(created);
+    } else {
+      setBusy(true, "正在校正并生成扫描件");
+      try {
+        const processed = await processScan(created.task_id, created.corners);
+        showResult(processed);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === "TASK_NOT_FOUND") {
+          throw error;
+        }
+        await showEditor(created, "自动校正未完成，请确认四角");
+        showError(error);
+      }
+    }
   } catch (error) {
     if (error instanceof ApiError && error.code === "TASK_NOT_FOUND")
       state.task = null;
@@ -153,13 +185,11 @@ async function processDocument() {
   clearError();
   setBusy(true, "正在生成扫描件");
   try {
-    state.processed = await processScan(
+    const processed = await processScan(
       state.task.task_id,
       editor.getCorners(),
     );
-    elements.resultSize.textContent = `${state.processed.image.width} × ${state.processed.image.height} px`;
-    switchMode("color");
-    setScreen("result");
+    showResult(processed);
   } catch (error) {
     if (error instanceof ApiError && error.code === "TASK_NOT_FOUND") {
       state.task = null;
@@ -201,9 +231,21 @@ elements.capture.addEventListener("click", captureImage);
 elements.resetCorners.addEventListener("click", () => editor.reset());
 elements.process.addEventListener("click", processDocument);
 elements.cancelEdit.addEventListener("click", resetApplication);
-elements.reedit.addEventListener("click", () => {
+elements.reedit.addEventListener("click", async () => {
+  if (!state.task || state.busy) return;
   clearError();
-  setScreen("editor");
+  if (state.editorLoaded) {
+    setScreen("editor");
+    return;
+  }
+  setBusy(true, "正在打开校正工具");
+  try {
+    await showEditor(state.task);
+  } catch (error) {
+    showError(error);
+  } finally {
+    setBusy(false);
+  }
 });
 elements.finish.addEventListener("click", resetApplication);
 elements.modeControl.addEventListener("click", (event) => {

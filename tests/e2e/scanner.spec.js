@@ -17,7 +17,7 @@ async function expectNoHorizontalOverflow(page) {
 
 test.beforeAll(() => fs.mkdirSync(screenshotDir, { recursive: true }));
 
-test("upload, adjust, process, switch modes, download, and finish", async ({
+test("high-confidence upload auto-processes and still allows re-editing", async ({
   page,
 }, testInfo) => {
   await page.goto("/");
@@ -29,6 +29,17 @@ test("upload, adjust, process, switch modes, download, and finish", async ({
   });
 
   await page.locator("#file-input").setInputFiles(fixture);
+  await expect(page.locator("#screen-result")).toBeVisible();
+  await expect(page.locator("#result-image")).toHaveAttribute(
+    "src",
+    /results\/enhanced/,
+  );
+  await expect
+    .poll(() =>
+      page.locator("#result-image").evaluate((image) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0);
+  await page.locator("#reedit-button").click();
   await expect(page.locator("#screen-editor")).toBeVisible();
   const canvas = page.locator("#editor-canvas");
   await expect(canvas).toBeVisible();
@@ -73,7 +84,7 @@ test("upload, adjust, process, switch modes, download, and finish", async ({
   await expect(page.locator("#screen-result")).toBeVisible();
   await expect(page.locator("#result-image")).toHaveAttribute(
     "src",
-    /results\/color/,
+    /results\/enhanced/,
   );
   await expect
     .poll(() =>
@@ -98,6 +109,38 @@ test("upload, adjust, process, switch modes, download, and finish", async ({
   await expect(page.locator("#screen-idle")).toBeVisible();
 });
 
+test("low-confidence upload opens corner review", async ({ page }) => {
+  const background = path.resolve("tests/fixtures/generated-background.jpg");
+  await page.goto("/");
+
+  await page.locator("#file-input").setInputFiles(background);
+
+  await expect(page.locator("#screen-editor")).toBeVisible();
+  await expect(page.locator("#detection-message")).toContainText("手动调整四角");
+  await expectNoHorizontalOverflow(page);
+});
+
+test("automatic processing failure falls back to corner review", async ({
+  page,
+}) => {
+  await page.route("**/api/scans/*/process", async (route) => {
+    await route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: { code: "PROCESSING_FAILED", message: "处理失败" },
+      }),
+    });
+  });
+  await page.goto("/");
+
+  await page.locator("#file-input").setInputFiles(fixture);
+
+  await expect(page.locator("#screen-editor")).toBeVisible();
+  await expect(page.locator("#detection-message")).toContainText("确认四角");
+  await expect(page.locator("#status-message")).toContainText("处理失败");
+});
+
 test("camera denial keeps the upload fallback available", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "mediaDevices", {
@@ -116,7 +159,7 @@ test("camera denial keeps the upload fallback available", async ({ page }) => {
   await expectNoHorizontalOverflow(page);
 });
 
-test("camera captures one local frame into the editor", async ({ page }) => {
+test("camera captures and auto-processes one local frame", async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, "mediaDevices", {
       configurable: true,
@@ -146,7 +189,7 @@ test("camera captures one local frame into the editor", async ({ page }) => {
     )
     .toBeGreaterThan(0);
   await page.locator("#capture-button").click();
-  await expect(page.locator("#screen-editor")).toBeVisible();
+  await expect(page.locator("#screen-result")).toBeVisible();
   await expect(page.locator("#camera-video")).toHaveJSProperty(
     "srcObject",
     null,
