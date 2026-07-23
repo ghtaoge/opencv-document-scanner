@@ -46,6 +46,28 @@ def make_no_document_image(width: int = 800, height: int = 600) -> np.ndarray:
     return image
 
 
+def make_shadowed_document_image() -> tuple[np.ndarray, np.ndarray]:
+    image, corners = make_document_image(1000, 800)
+    shadow = np.linspace(0.48, 1.0, image.shape[1], dtype=np.float32)[None, :, None]
+    shaded = np.clip(image.astype(np.float32) * shadow, 0, 255).astype(np.uint8)
+    return shaded, corners
+
+
+def make_low_contrast_document_image() -> tuple[np.ndarray, np.ndarray]:
+    image, corners = make_document_image(1000, 800)
+    return cv2.convertScaleAbs(image, alpha=0.42, beta=92), corners
+
+
+def make_broken_edge_document_image() -> tuple[np.ndarray, np.ndarray]:
+    image, corners = make_document_image(1000, 800)
+    points = (corners * np.array([999, 799], np.float32)).astype(np.int32)
+    background_color = (48, 53, 56)
+    for start, end in zip(points, np.roll(points, -1, axis=0), strict=True):
+        midpoint = ((start + end) / 2).astype(np.int32)
+        cv2.circle(image, tuple(midpoint), 105, background_color, -1, cv2.LINE_AA)
+    return image, corners
+
+
 def encode_jpeg(image: np.ndarray) -> bytes:
     ok, encoded = cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 95])
     if not ok:

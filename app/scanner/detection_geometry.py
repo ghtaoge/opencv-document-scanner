@@ -130,6 +130,14 @@ def score_candidate(
     rectangularity = min(1.0, area / max(1.0, rect_width * rect_height))
     edge_score, contrast_score = _boundary_scores(corners, gray, edges)
     agreement_score = min(len(candidate.sources), 3) / 3
+    border_distances = (
+        float(corners[:, 0].min()) / width,
+        float(width - 1 - corners[:, 0].max()) / width,
+        float(corners[:, 1].min()) / height,
+        float(height - 1 - corners[:, 1].max()) / height,
+    )
+    border_sides = sum(distance <= 0.012 for distance in border_distances)
+    border_factor = 0.55 if border_sides >= 3 else 0.82 if border_sides == 2 else 1.0
     total = (
         0.20 * area_score
         + 0.15 * rectangularity
@@ -138,7 +146,7 @@ def score_candidate(
         + 0.15 * contrast_score
         + 0.10 * agreement_score
     )
-    return float(np.clip(total, 0.0, 1.0))
+    return float(np.clip(total * border_factor, 0.0, 1.0))
 
 
 def _intersect_lines(
